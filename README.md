@@ -1,4 +1,4 @@
-Long-Term Governance and the Development of Pre-Columbian Complex Societies in the Rio Frio Basin, Sierra Nevada de Santa Marta, Colombia
+Long-Term Governance and the Development of Pre-Columbian Complex Societies in the Rio Frio Basin, Sierra Nevada de Santa Marta, Colombia (under review)
 --------------------------------------------------------------
 
 This repository contains the R code and data used to analyze long-term patterns of governance, residential aggregation, architectural investment, ceramic differentiation, demographic centralization, and inequality in pre-Columbian communities of the Rio Frio basin (Sierra Nevada de Santa Marta, Colombia) across the Neguanje, Buritaca, and Tairona periods.
