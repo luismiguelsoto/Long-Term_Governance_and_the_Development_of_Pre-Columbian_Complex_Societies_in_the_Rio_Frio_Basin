@@ -1,0 +1,1858 @@
+---
+title: "Long-Term Governance and the Development of Pre-Columbian Complex Societies in the Río Frío Basin, Sierra Nevada de Santa Marta, Colombia"
+subtitle: "Analytical R Notebook for Frontiers in Human Dynamics"
+author: "Luis Miguel Soto Rodríguez"
+date: "2026-10-08"
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 3
+    number_sections: false
+    latex_engine: pdflatex
+  html_document:
+    toc: true
+    toc_depth: 3
+    df_print: paged
+  word_document:
+    toc: true
+    toc_depth: '3'
+geometry: a3paper, landscape, margin=1.5cm
+header-includes:
+  - \usepackage{booktabs}
+  - \usepackage{longtable}
+  - \usepackage{array}
+  - \usepackage{float}
+  - \DeclareUnicodeCharacter{2020}{\textdagger}
+  - |
+    ```{=latex}
+    \usepackage{fvextra}
+    \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,commandchars=\\\{\}}
+    \usepackage{graphicx}
+    \makeatletter
+    \def\maxwidth{\ifdim\Gin@nat@width>\linewidth\linewidth\else\Gin@nat@width\fi}
+    \def\maxheight{\ifdim\Gin@nat@height>\textheight\textheight\else\Gin@nat@height\fi}
+    \makeatother
+    \setkeys{Gin}{width=\maxwidth,height=\maxheight,keepaspectratio}
+    ```
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  results = "hide",
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  fig.pos = "H",
+  dpi = 300,
+  fig.width = 10,
+  fig.height = 7
+)
+
+options(width = 150)
+
+local({
+  hook_output <- knitr::knit_hooks$get("output")
+  knitr::knit_hooks$set(output = function(x, options) {
+    lines <- unlist(strsplit(x, "\n", fixed = TRUE))
+    if (identical(options$results, "asis") || any(startsWith(trimws(lines), "|"))) {
+      return(hook_output(x, options))
+    }
+    n <- if (is.null(options$linewidth)) 160 else options$linewidth
+    lines <- unlist(lapply(lines, function(l) {
+      if (nchar(l, type = "width") > n) strwrap(l, width = n, exdent = 4) else l
+    }))
+    hook_output(paste0(paste(lines, collapse = "\n"), "\n"), options)
+  })
+})
+```
+
+# PACKAGES
+
+```{r packages}
+library(sf)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(knitr)
+library(scales)
+library(ineq)
+library(lmtest)
+library(sandwich)
+library(broom)
+library(FactoMineR)
+library(factoextra)
+library(patchwork)
+library(viridis)
+library(spdep)
+library(boot)
+library(ggspatial)
+library(spatstat.geom)
+library(spatstat.explore)
+library(MASS)
+library(vegan)
+library(cluster)
+library(readr)
+
+select <- dplyr::select
+options(scipen = 999)
+
+rsf <- sf::st_read
+plev <- c("Neguanje", "Buritaca", "Tairona")
+pcols <- c(Neguanje = "#E69F00", Buritaca = "#009E73", Tairona = "#56B4E9")
+sclass_lev <- c("Small", "Medium", "Large")
+sclass_cols <- c(Small = "#999999", Medium = "#E69F00", Large = "#D55E00")
+
+chiefdom_cols <- c(
+  "GINI Simple Chiefdom" = "#BDBDBD",
+  "GINI Complex Chiefdom" = "#969696",
+  "Rio Frio Neguanje" = "#E69F00",
+  "Rio Frio Buritaca" = "#009E73",
+  "Rio Frio Tairona" = "#56B4E9"
+)
+
+theme_nb <- theme_bw(base_size = 11) +
+  theme(
+    panel.grid.minor = element_blank(),
+    panel.border = element_rect(color = "black", linewidth = 0.6),
+    strip.background = element_rect(fill = "grey93", color = "black"),
+    strip.text = element_text(color = "black", face = "bold"),
+    plot.title = element_text(face = "bold", size = 12, color = "black"),
+    plot.subtitle = element_text(size = 9, color = "black"),
+    plot.caption = element_text(color = "black"),
+    axis.title = element_text(color = "black"),
+    axis.text = element_text(color = "black"),
+    axis.ticks = element_line(color = "black"),
+    legend.text = element_text(color = "black"),
+    legend.title = element_text(color = "black")
+  )
+
+theme_map <- theme_nb +
+  theme(
+    axis.title = element_blank(),
+    axis.text = element_blank(),
+    axis.ticks = element_blank()
+  )
+
+rp <- function(p, d = 3) {
+  ifelse(p < 10^(-d), paste0("< ", 10^(-d)), paste0("= ", round(p, d)))
+}
+
+fmt_p <- function(p) {
+  ifelse(p < 0.001, "< 0.001", sprintf("%.4f", p))
+}
+
+as_num <- function(x) {
+  suppressWarnings(as.numeric(gsub(",", ".", as.character(x))))
+}
+
+first_non_na <- function(x) {
+  x <- x[!is.na(x)]
+  if(length(x) == 0) return(NA)
+  x[1]
+}
+
+safe_min <- function(x) {
+  x <- x[is.finite(x)]
+  if(length(x) == 0) return(NA_real_)
+  min(x)
+}
+
+safe_max <- function(x) {
+  x <- x[is.finite(x)]
+  if(length(x) == 0) return(NA_real_)
+  max(x)
+}
+
+
+round_df <- function(df, digits = 4) {
+  df %>% mutate(across(where(is.numeric), ~ round(.x, digits)))
+}
+
+gini_ci <- function(x, R = 2000) {
+  x <- x[is.finite(x)]
+  b <- boot(x, function(d, i) Gini(d[i]), R = R)
+  quantile(b$t, c(0.025, 0.975), na.rm = TRUE)
+}
+
+gini_boot_ci <- function(x, R = 10000) {
+  x <- x[is.finite(x) & x > 0]
+  if(length(x) < 5 || length(unique(x)) < 2) {
+    return(tibble(
+      lo80 = NA_real_, hi80 = NA_real_,
+      lo95 = NA_real_, hi95 = NA_real_,
+      lo99 = NA_real_, hi99 = NA_real_
+    ))
+  }
+  set.seed(42)
+  b <- boot::boot(
+    data = x,
+    statistic = function(d, i) ineq::Gini(d[i]),
+    R = R
+  )
+  ci80 <- quantile(b$t[, 1], c(0.10, 0.90), na.rm = TRUE)
+  ci95 <- quantile(b$t[, 1], c(0.025, 0.975), na.rm = TRUE)
+  ci99 <- quantile(b$t[, 1], c(0.005, 0.995), na.rm = TRUE)
+  tibble(
+    lo80 = unname(ci80[1]), hi80 = unname(ci80[2]),
+    lo95 = unname(ci95[1]), hi95 = unname(ci95[2]),
+    lo99 = unname(ci99[1]), hi99 = unname(ci99[2])
+  )
+}
+
+compute_A_coefficient <- function(sizes_vec) {
+  s <- sort(sizes_vec, decreasing = TRUE)
+  n <- length(s)
+  if(n < 2) return(NA_real_)
+  r <- seq_len(n)
+  x <- log(r) / log(n)
+  y_ref <- 1 - x
+  y_obs <- (log(s) - log(max(s)) + log(n)) / log(n)
+  d <- y_obs - y_ref
+  dx <- diff(x)
+  sum((head(d, -1) + tail(d, -1)) / 2 * dx)
+}
+
+bootstrap_ranksize_full <- function(sizes, R = 10000) {
+  s <- sort(sizes, decreasing = TRUE)
+  n <- length(s)
+  ms <- s[1]
+  if(n < 5) return(NULL)
+  A_orig <- compute_A_coefficient(s)
+  set.seed(42)
+  bs <- replicate(R, sort(sample(s, n, replace = TRUE), decreasing = TRUE), simplify = FALSE)
+  Ab <- sapply(bs, compute_A_coefficient)
+  At <- Ab + (A_orig - mean(Ab))
+  ci <- quantile(At, c(0.05, 0.95), names = FALSE)
+  im <- sapply(bs, function(x) ms %in% x)
+  if(!any(im)) im <- rep(TRUE, R)
+  vi <- which(im)
+  Av <- At[vi]
+  il <- vi[which.min(abs(Av - ci[1]))]
+  ih <- vi[which.min(abs(Av - ci[2]))]
+  list(
+    A_original = A_orig,
+    CI_lower = ci[1],
+    CI_upper = ci[2],
+    lower_curve = bs[[il]],
+    upper_curve = bs[[ih]]
+  )
+}
+
+compute_coeff_B <- function(ring_counts, n_total) {
+  nr <- length(ring_counts)
+  prop <- ring_counts / n_total
+  w <- rev(seq_len(nr))
+  wp <- sum(w * prop)
+  B <- (100 * wp - 650) / 550
+  var_wp <- (sum(w^2 * prop) - wp^2) / n_total
+  se_B <- (100 / 550) * sqrt(var_wp)
+  m <- 1.96 * se_B
+  ci_lo <- pmax(0, prop - 1.645 * sqrt((prop * (1 - prop)) / pmax(ring_counts, 1))) * 100
+  ci_hi <- pmin(1, prop + 1.645 * sqrt((prop * (1 - prop)) / pmax(ring_counts, 1))) * 100
+  list(B = B, ci = c(B - m, B + m), margin = m, prop = prop, cum_prop = cumsum(prop), ci_lo_90 = ci_lo, ci_hi_90 = ci_hi)
+}
+
+hc3_tidy <- function(fit) {
+  vcov_hc3 <- sandwich::vcovHC(fit, type = "HC3")
+  ct <- lmtest::coeftest(fit, vcov. = vcov_hc3)
+  tibble(
+    term = rownames(ct),
+    estimate = ct[, 1],
+    hc3_se = ct[, 2],
+    statistic = ct[, 3],
+    p.value = ct[, 4],
+    conf.low = ct[, 1] - 1.96 * ct[, 2],
+    conf.high = ct[, 1] + 1.96 * ct[, 2]
+  )
+}
+
+cramers_v <- function(x, y) {
+  tb <- table(x, y)
+  chi <- chisq.test(tb)
+  n <- sum(tb)
+  k <- min(nrow(tb), ncol(tb))
+  v <- sqrt(chi$statistic / (n * (k - 1)))
+  list(chi2 = chi$statistic, df = chi$parameter, p = chi$p.value, V = as.numeric(v))
+}
+
+lisa_levels <- c("High-High", "Low-Low", "High-Low", "Low-High", "Not significant")
+
+dominant_lisa <- function(x, levels = lisa_levels) {
+  tb <- table(factor(x, levels = levels))
+  levels[which.max(tb)]
+}
+
+nearest_neighbor_metrics <- function(struct_sf, survey_sf, period_label) {
+  coords <- st_coordinates(st_geometry(struct_sf))[, 1:2, drop = FALSE]
+  n <- nrow(coords)
+  if(n < 2) {
+    return(list(
+      Period = period_label,
+      n_terraces = n,
+      area_m2 = as.numeric(st_area(st_union(survey_sf))),
+      nnd = numeric(0),
+      mean_nnd = NA_real_,
+      median_nnd = NA_real_,
+      min_nnd = NA_real_,
+      max_nnd = NA_real_,
+      expected_nnd = NA_real_,
+      R = NA_real_,
+      z = NA_real_,
+      p = NA_real_
+    ))
+  }
+  win <- spatstat.geom::owin(
+    xrange = range(coords[, 1], na.rm = TRUE),
+    yrange = range(coords[, 2], na.rm = TRUE)
+  )
+  pp <- spatstat.geom::ppp(
+    x = coords[, 1],
+    y = coords[, 2],
+    window = win,
+    checkdup = FALSE
+  )
+  nnd <- spatstat.geom::nndist(pp)
+  area_m2 <- as.numeric(st_area(st_union(survey_sf)))
+  mean_nnd <- mean(nnd)
+  expected_nnd <- 0.5 / sqrt(n / area_m2)
+  R <- mean_nnd / expected_nnd
+  se <- (0.26136 * sqrt(area_m2)) / n
+  z <- (expected_nnd - mean_nnd) / se
+  p <- 2 * pnorm(-abs(z))
+  list(
+    Period = period_label,
+    n_terraces = n,
+    area_m2 = area_m2,
+    nnd = nnd,
+    mean_nnd = mean_nnd,
+    median_nnd = median(nnd),
+    min_nnd = min(nnd),
+    max_nnd = max(nnd),
+    expected_nnd = expected_nnd,
+    R = R,
+    z = z,
+    p = p
+  )
+}
+
+classify_lisa_clusters <- function(values, listw_obj, alpha = 0.05) {
+  lm_result <- spdep::localmoran(values, listw_obj, zero.policy = TRUE)
+  z_values <- as.numeric(scale(values))
+  lag_z <- spdep::lag.listw(listw_obj, z_values, zero.policy = TRUE)
+  sig <- lm_result[, 5] < alpha
+  lisa <- rep("Not significant", length(values))
+  lisa[sig & z_values > 0 & lag_z > 0] <- "High-High"
+  lisa[sig & z_values < 0 & lag_z < 0] <- "Low-Low"
+  lisa[sig & z_values > 0 & lag_z < 0] <- "High-Low"
+  lisa[sig & z_values < 0 & lag_z > 0] <- "Low-High"
+  list(lisa = factor(lisa, levels = lisa_levels), localmoran = lm_result, lag_z = lag_z)
+}
+
+attach_site_values_to_terraces <- function(struct_sf, site_sf) {
+  site_vars <- site_sf %>%
+    mutate(
+      prop_elab = ifelse(Tot_sherds > 0, Decorated / Tot_sherds, 0),
+      Site_class = factor(case_when(
+        Size_HA < 0.5 ~ "Small",
+        Size_HA <= 1.0 ~ "Medium",
+        TRUE ~ "Large"
+      ), levels = sclass_lev)
+    )
+  terrace_sf <- suppressWarnings(
+    st_join(
+      struct_sf,
+      site_vars %>% select(site_id, Period, prop_elab, Site_class, geometry),
+      join = st_intersects,
+      left = TRUE,
+      largest = TRUE
+    )
+  )
+  missing_idx <- which(is.na(terrace_sf$site_id))
+  if(length(missing_idx) > 0) {
+    near_idx <- st_nearest_feature(terrace_sf[missing_idx, ], site_vars)
+    terrace_sf$site_id[missing_idx] <- site_vars$site_id[near_idx]
+    terrace_sf$Period[missing_idx] <- site_vars$Period[near_idx]
+    terrace_sf$prop_elab[missing_idx] <- site_vars$prop_elab[near_idx]
+    terrace_sf$Site_class[missing_idx] <- site_vars$Site_class[near_idx]
+  }
+  terrace_sf
+}
+
+epsilon_sq_kw <- function(H, n, k) {
+  if(is.na(H) || n <= k) return(NA_real_)
+  max(0, (H - k + 1) / (n - k))
+}
+```
+
+# DATA LOADING
+
+```{r data-loading}
+github_raw <- "https://raw.githubusercontent.com/luismiguelsoto/Long-Term_Governance_and_the_Development_of_Pre-Columbian_Complex_Societies_in_the_Rio_Frio_Basin/main/RData/"
+
+load_github_rdata <- function(file_name) {
+  temp <- tempfile(fileext = ".RData")
+  download.file(paste0(github_raw, file_name), destfile = temp, mode = "wb", quiet = TRUE)
+  load(temp, envir = .GlobalEnv)
+  unlink(temp)
+}
+
+load_github_rdata("POLYGON_SURVEY_RIO_FRIO.RData")
+load_github_rdata("NEGUANJE_STRUCTURES.RData")
+load_github_rdata("BURITACA_STRUCTURES.RData")
+load_github_rdata("TAIRONA_STRUCTURES.RData")
+load_github_rdata("NEGUANJE_WIDE_FORMAT_DATABASE_2026.RData")
+load_github_rdata("BURITACA_WIDE_FORMAT_DATABASE_2026.RData")
+load_github_rdata("TAIRONA_WIDE_FORMAT_DATABASE_2026.RData")
+load_github_rdata("TAIRONA_POLYGONS_SITES.RData")
+
+scrs <- st_crs(survey)
+
+str_neg <- str_neg %>% st_transform(scrs)
+str_bur <- str_bur %>% st_transform(scrs)
+str_tai <- str_tai %>% st_transform(scrs)
+
+wf_neg <- wf_neg %>% st_transform(scrs)
+wf_bur <- wf_bur %>% st_transform(scrs)
+wf_tai <- wf_tai %>% st_transform(scrs)
+poly_tai <- poly_tai %>% st_transform(scrs)
+
+add_p <- function(sf, p) {
+  sf$Period <- p
+  sf$site_id <- paste0(p, "_", seq_len(nrow(sf)))
+  sf
+}
+
+wf_neg <- add_p(wf_neg, "Neguanje")
+wf_bur <- add_p(wf_bur, "Buritaca")
+wf_tai <- add_p(wf_tai, "Tairona")
+str_neg$Period <- "Neguanje"
+str_bur$Period <- "Buritaca"
+str_tai$Period <- "Tairona"
+
+sites_ceramic <- bind_rows(wf_neg, wf_bur, wf_tai)
+sites_ceramic$Period <- factor(sites_ceramic$Period, levels = plev)
+
+str_all <- bind_rows(str_neg, str_bur, str_tai)
+str_all$Period <- factor(str_all$Period, levels = plev)
+
+site_full <- sites_ceramic %>%
+  st_drop_geometry() %>%
+  mutate(
+    prop_elab = ifelse(Tot_sherds > 0, Decorated / Tot_sherds, 0),
+    prop_storage = ifelse(Tot_sherds > 0, Storage / Tot_sherds, 0),
+    prop_cooking = ifelse(Tot_sherds > 0, Cooking / Tot_sherds, 0),
+    prop_serving = ifelse(Tot_sherds > 0, Serving / Tot_sherds, 0),
+    Site_class = factor(case_when(
+      Size_HA < 0.5 ~ "Small",
+      Size_HA <= 1.0 ~ "Medium",
+      TRUE ~ "Large"
+    ), levels = sclass_lev)
+  )
+
+sites_ceramic$Site_class <- site_full$Site_class
+
+rs_neg <- wf_neg %>% st_drop_geometry() %>% select(Period, Size_HA, site_id)
+rs_bur <- wf_bur %>% st_drop_geometry() %>% select(Period, Size_HA, site_id)
+rs_tai <- poly_tai %>%
+  st_drop_geometry() %>%
+  mutate(Period = "Tairona", site_id = paste0("Tairona_poly_", seq_len(n()))) %>%
+  select(Period, Size_HA, site_id)
+
+sites_ranksize <- bind_rows(rs_neg, rs_bur, rs_tai)
+sites_ranksize$Period <- factor(sites_ranksize$Period, levels = plev)
+
+poly_tai_map <- poly_tai %>% mutate(Period = "Tairona", site_id = paste0("Tairona_poly_", seq_len(n())))
+sites_map <- bind_rows(
+  wf_neg %>% select(Period, site_id, geometry),
+  wf_bur %>% select(Period, site_id, geometry),
+  poly_tai_map %>% select(Period, site_id, geometry)
+)
+sites_map$Period <- factor(sites_map$Period, levels = plev)
+```
+
+# COMPUTATION
+
+## Nearest-Neighbor, LISA, and Spatial Clustering
+
+```{r computation-spatial}
+poly_tai_full <- st_join(
+  poly_tai_map,
+  wf_tai %>% select(Tot_sherds, Decorated, Storage, Cooking, Serving),
+  join = st_intersects,
+  left = TRUE
+) %>%
+  group_by(site_id) %>%
+  slice(1) %>% 
+  ungroup() %>%
+  mutate(
+    Tot_sherds = replace_na(Tot_sherds, 0),
+    Decorated = replace_na(Decorated, 0),
+    prop_elab = ifelse(Tot_sherds > 0, Decorated / Tot_sherds, 0),
+    Site_class = factor(case_when(
+      Size_HA < 0.5 ~ "Small",
+      Size_HA <= 1.0 ~ "Medium",
+      TRUE ~ "Large"
+    ), levels = sclass_lev)
+  )
+
+terrace_inputs <- list(
+  Neguanje = list(struct = str_neg, sites = wf_neg),
+  Buritaca = list(struct = str_bur, sites = wf_bur),
+  Tairona = list(struct = str_tai, sites = poly_tai_full)
+)
+
+terrace_nn_stats <- list()
+lisa_terrace_results <- list()
+lisa_site_results <- list()
+
+for(pp in plev) {
+  struct_sf <- terrace_inputs[[pp]]$struct
+  site_sf <- terrace_inputs[[pp]]$sites
+  
+  terrace_sf <- attach_site_values_to_terraces(struct_sf, site_sf) %>%
+    filter(!is.na(site_id), is.finite(prop_elab))
+  
+  nn_stats <- nearest_neighbor_metrics(terrace_sf, survey, pp)
+  terrace_nn_stats[[pp]] <- nn_stats
+  
+  coords <- st_coordinates(st_geometry(terrace_sf))[, 1:2, drop = FALSE]
+  band_mean <- nn_stats$mean_nnd
+  band_max <- nn_stats$max_nnd
+  
+  nb <- dnearneigh(coords, d1 = 0, d2 = band_mean, longlat = FALSE)
+  band_used <- band_mean
+  
+  if(any(card(nb) == 0)) {
+    nb <- dnearneigh(coords, d1 = 0, d2 = band_max, longlat = FALSE)
+    band_used <- band_max
+  }
+  
+  lw <- nb2listw(nb, style = "W", zero.policy = TRUE)
+  lisa_obj <- classify_lisa_clusters(terrace_sf$prop_elab, lw, alpha = 0.05)
+  
+  terrace_sf$LISA <- lisa_obj$lisa
+  terrace_sf$band_used_m <- band_used
+  terrace_sf$nn_mean_m <- nn_stats$mean_nnd
+  terrace_sf$nn_max_m <- nn_stats$max_nnd
+  lisa_terrace_results[[pp]] <- terrace_sf
+  
+  site_lisa <- terrace_sf %>%
+    st_drop_geometry() %>%
+    group_by(site_id) %>%
+    summarise(LISA = dominant_lisa(as.character(LISA)), terrace_n = n(), .groups = "drop")
+  
+  site_plot_sf <- site_sf %>%
+    mutate(
+      prop_elab = ifelse(Tot_sherds > 0, Decorated / Tot_sherds, 0),
+      Site_class = factor(case_when(
+        Size_HA < 0.5 ~ "Small",
+        Size_HA <= 1.0 ~ "Medium",
+        TRUE ~ "Large"
+      ), levels = sclass_lev)
+    ) %>%
+    left_join(site_lisa, by = "site_id")
+  
+  site_plot_sf$LISA[is.na(site_plot_sf$LISA)] <- "Not significant"
+  site_plot_sf$LISA <- factor(site_plot_sf$LISA, levels = lisa_levels)
+  site_plot_sf$terrace_n[is.na(site_plot_sf$terrace_n)] <- 0L
+  site_plot_sf$band_used_m <- band_used
+  lisa_site_results[[pp]] <- site_plot_sf
+}
+```
+
+## Rank-Size and Coefficient A
+
+```{r computation-rank-size}
+rsr <- data.frame()
+rsp <- data.frame()
+
+for(pp in plev) {
+  sz <- sites_ranksize$Size_HA[sites_ranksize$Period == pp]
+  sz <- sz[is.finite(sz) & sz > 0]
+  if(length(sz) < 5) next
+  res <- bootstrap_ranksize_full(sz, R = 10000)
+  if(is.null(res)) next
+  s <- sort(sz, decreasing = TRUE)
+  n <- length(s)
+  rsp <- bind_rows(rsp, data.frame(
+    Period = pp,
+    Rank = 1:n,
+    Observed = s,
+    LogNormal = max(s) * (1:n)^(-1),
+    Lower = res$lower_curve[1:n],
+    Upper = res$upper_curve[1:n]
+  ))
+  rsr <- bind_rows(rsr, data.frame(
+    Period = pp,
+    A = round(res$A_original, 3),
+    CI_lower = round(res$CI_lower, 3),
+    CI_upper = round(res$CI_upper, 3)
+  ))
+}
+
+rsp$Period <- factor(rsp$Period, levels = plev)
+rsr$Period <- factor(rsr$Period, levels = plev)
+```
+
+## Coefficient B: Demographic and Ceramic Centralization
+
+```{r computation-coefficient-b}
+survey_union <- survey %>% st_union() %>% st_make_valid()
+A_m2 <- as.numeric(st_area(survey_union))
+
+B_params <- list(
+  Neguanje = list(n_rings = 12, dist_max = 5826.215, cx = 599236, cy = 1211131),
+  Buritaca = list(n_rings = 12, dist_max = 5847.356, cx = 599202, cy = 1211180),
+  Tairona = list(n_rings = 12, dist_max = 5992.292, cx = 599413, cy = 1212647)
+)
+
+B_all <- list()
+ring_sf_list <- list()
+
+for(i in seq_along(plev)) {
+  per <- plev[i]
+  pm <- B_params[[per]]
+  struc <- str_all %>% filter(Period == per)
+  wfc <- sites_ceramic %>% filter(Period == per) %>% st_centroid()
+  nr <- pm$n_rings
+  ar <- A_m2 / nr
+  ca <- cumsum(rep(ar, nr))
+  rd <- sqrt(ca / pi)
+  sf_ <- pm$dist_max / max(rd)
+  rsc <- rd * sf_
+  cp <- st_sfc(st_point(c(pm$cx, pm$cy)), crs = scrs)
+  rl <- vector("list", nr)
+  
+  for(j in seq_len(nr)) {
+    ou <- st_buffer(cp, dist = rsc[j])
+    rl[[j]] <- if(j == 1) {
+      st_intersection(ou, survey_union)
+    } else {
+      st_intersection(st_difference(ou, st_buffer(cp, dist = rsc[j - 1])), survey_union)
+    }
+  }
+  
+  vr <- Filter(function(x) !st_is_empty(x), rl)
+  rsf_ <- do.call(rbind, lapply(seq_along(vr), function(k) st_sf(geometry = vr[[k]], ring = k))) %>%
+    st_make_valid()
+  cs <- sapply(vr, function(r) sum(st_within(struc, r, sparse = FALSE)))
+  rsf_$count_str <- as.integer(cs)
+  ts <- sum(cs)
+  cd <- sapply(vr, function(r) {
+    ins <- st_within(wfc, r, sparse = FALSE)
+    sum(wfc$Decorated[rowSums(ins) > 0], na.rm = TRUE)
+  })
+  rsf_$count_dec <- as.integer(cd)
+  td <- sum(cd)
+  ct <- sapply(vr, function(r) {
+    ins <- st_within(wfc, r, sparse = FALSE)
+    sum(wfc$Tot_sherds[rowSums(ins) > 0], na.rm = TRUE)
+  })
+  rsf_$count_tot <- as.integer(ct)
+  tt <- sum(ct)
+  Bs <- compute_coeff_B(cs, ts)
+  Bd <- if(td > 0) compute_coeff_B(cd, td) else NULL
+  Bt <- if(tt > 0) compute_coeff_B(ct, tt) else NULL
+  ring_sf_list[[per]] <- rsf_
+  B_all[[per]] <- list(Bs = Bs, Bd = Bd, Bt = Bt, rsf = rsf_, ts = ts, td = td, tt = tt)
+}
+```
+
+## Regression Models: Ceramic Composition
+
+```{r computation-regressions}
+comp_data <- site_full %>%
+  filter(Tot_sherds > 0, Terr_num > 0,
+         is.finite(Terr_diam), is.finite(Simp_Index))
+
+fit_dec_count <- MASS::glm.nb(Decorated ~ Terr_num + Terr_diam + Period,
+                              data = comp_data)
+
+fit_dec_share <- MASS::glm.nb(Decorated ~ Terr_num + Terr_diam + Period +
+                                offset(log(Tot_sherds)), data = comp_data)
+
+fit_div <- glm(Simp_Index ~ Terr_num + Terr_diam + Period + log(Tot_sherds),
+               family = quasibinomial(link = "logit"), data = comp_data)
+
+fit_div_nosize <- glm(Simp_Index ~ Terr_num + Terr_diam + Period,
+                      family = quasibinomial(link = "logit"), data = comp_data)
+
+tidy_dec_count  <- hc3_tidy(fit_dec_count)
+tidy_dec_share  <- hc3_tidy(fit_dec_share)
+tidy_div        <- hc3_tidy(fit_div)
+tidy_div_nosize <- hc3_tidy(fit_div_nosize)
+```
+
+## Regression Robustness: Tairona Period Only
+
+```{r computation-regressions-tairona}
+comp_tai <- subset(comp_data, Period == "Tairona")
+
+fit_dec_count_tai <- MASS::glm.nb(Decorated ~ Terr_num + Terr_diam, data = comp_tai)
+fit_dec_share_tai <- MASS::glm.nb(Decorated ~ Terr_num + Terr_diam +
+                                    offset(log(Tot_sherds)), data = comp_tai)
+fit_div_tai <- glm(Simp_Index ~ Terr_num + Terr_diam + log(Tot_sherds),
+                   family = quasibinomial(link = "logit"), data = comp_tai)
+```
+
+# TABLES
+
+## Table 1. Regression Models for Ceramic Composition
+
+```{r table-1, results="asis"}
+fmt_mult <- function(tidy_out, terms, scale = 1) {
+  tidy_out %>%
+    filter(term %in% terms) %>%
+    mutate(
+      mult = exp(estimate * scale),
+      lo   = exp(conf.low * scale),
+      hi   = exp(conf.high * scale),
+      sig  = lo > 1 | hi < 1,
+      cell = sprintf("%.3f [%.3f, %.3f]%s", mult, lo, hi, ifelse(sig, " \\*", ""))
+    ) %>%
+    select(term, mult, lo, hi, sig, cell)
+}
+
+pick <- function(tidy_out, terms, scale = 1) {
+  f <- fmt_mult(tidy_out, terms, scale)
+  f$cell[match(terms, f$term)]
+}
+
+t1_terms <- c("Terr_num", "Terr_diam", "PeriodBuritaca", "PeriodTairona")
+t1_labels <- c(
+  Terr_num       = "Terrace count (per terrace)",
+  Terr_diam      = "Mean terrace diameter (per meter)",
+  PeriodBuritaca = "Buritaca period (vs. Neguanje)",
+  PeriodTairona  = "Tairona period (vs. Neguanje)"
+)
+
+tbl1 <- tibble(
+  Term = unname(t1_labels[t1_terms]),
+  `Decorated sherds, count` = pick(tidy_dec_count, t1_terms),
+  `Decorated sherds, share of assemblage` = pick(tidy_dec_share, t1_terms),
+  `Ceramic diversity` = pick(tidy_div, t1_terms)
+) %>%
+  bind_rows(tibble(
+    Term = "Assemblage size (per doubling of sherds)",
+    `Decorated sherds, count` = "not included",
+    `Decorated sherds, share of assemblage` = "denominator",
+    `Ceramic diversity` = pick(tidy_div, "log(Tot_sherds)", scale = log(2))
+  ))
+
+cap_t1 <- paste0(
+  "Regression models for ceramic composition across ", nrow(comp_data),
+  " site-period observations. Values are multipliers with HC3 robust 95% confidence ",
+  "intervals; an asterisk marks intervals that exclude 1.00. Decorated sherds are modeled ",
+  "with negative binomial regression as counts and as a share of each assemblage ",
+  "(offset = log total sherds). Ceramic diversity uses a fractional logit controlling ",
+  "for assemblage size, expressed per doubling of sherds recovered."
+)
+
+knitr::kable(tbl1, caption = cap_t1, align = c("l", "c", "c", "c"))
+```
+
+# FIGURES — Block 1: Site Scale
+
+## Figure 2. Site-Size Class Distribution by Period
+
+```{r fig-2-site-size, fig.width=9, fig.height=6}
+class_counts <- site_full %>%
+  group_by(Period, Site_class) %>%
+  summarise(count = n(), .groups = "drop") %>%
+  group_by(Period) %>%
+  mutate(pct = round(count / sum(count) * 100, 1)) %>%
+  ungroup()
+
+cv_result <- cramers_v(site_full$Period, site_full$Site_class)
+
+ggplot(class_counts, aes(x = Period, y = pct, fill = Site_class)) +
+  geom_col(position = position_dodge(width = 0.62), color = "black", linewidth = 0.3, width = 0.52) +
+  geom_text(aes(label = paste0(pct, "%")), position = position_dodge(width = 0.62), vjust = -0.45, size = 3, color = "black") +
+  scale_x_discrete(expand = expansion(add = 0.08)) +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.06))) +
+  scale_fill_manual(values = sclass_cols, name = "Site class") +
+  labs(
+    title = "Figure 2. Site-Size Class Distribution by Period",
+    subtitle = sprintf(
+      "Small < 0.5 ha | Medium 0.5-1.0 ha | Large > 1.0 ha\nChi-square = %.2f, df = %d, p %s, Cramer's V = %.3f",
+      cv_result$chi2, cv_result$df, rp(cv_result$p), cv_result$V
+    ),
+    x = "Period",
+    y = "Percentage of sites (%)"
+  ) +
+  theme_nb +
+  theme(legend.position = "bottom")
+```
+
+## Figure 3. Spearman Correlation Heatmap by Period
+
+```{r fig-3-spearman, fig.width=10, fig.height=5.5}
+corr_vars <- c("Size_HA", "Terr_diam", "Simp_Index", "prop_elab", "prop_storage")
+corr_labels <- c("Site Size", "Terrace Diam.", "Simpson", "Elab Rate", "Storage Rate")
+
+cor_list <- list()
+for(pp in plev) {
+  sub <- site_full %>% filter(Period == pp) %>% select(all_of(corr_vars)) %>% na.omit()
+  nv <- ncol(sub)
+  pairs <- expand.grid(Var1 = 1:nv, Var2 = 1:nv) %>% filter(Var1 <= Var2)
+  rows <- list()
+  for(k in 1:nrow(pairs)) {
+    i <- pairs$Var1[k]
+    j <- pairs$Var2[k]
+    if(i == j) {
+      rows[[k]] <- data.frame(Var1 = corr_labels[i], Var2 = corr_labels[j], rho = 1, p = 0, Period = pp, sig = "")
+    } else {
+      ct <- cor.test(sub[[i]], sub[[j]], method = "spearman", exact = FALSE)
+      sg <- ifelse(ct$p.value < 0.001, "***", ifelse(ct$p.value < 0.01, "**", ifelse(ct$p.value < 0.05, "*", "")))
+      rows[[k]] <- data.frame(Var1 = corr_labels[i], Var2 = corr_labels[j], rho = round(ct$estimate, 3), p = ct$p.value, Period = pp, sig = sg)
+    }
+  }
+  cd <- bind_rows(rows)
+  cd_mirror <- cd %>% filter(Var1 != Var2) %>% rename(Var1 = Var2, Var2 = Var1)
+  cor_list[[pp]] <- bind_rows(cd, cd_mirror)
+}
+
+cor_all <- bind_rows(cor_list)
+cor_all$Var1 <- factor(cor_all$Var1, levels = corr_labels)
+cor_all$Var2 <- factor(cor_all$Var2, levels = rev(corr_labels))
+cor_all$Period <- factor(cor_all$Period, levels = plev)
+cor_all$label <- ifelse(cor_all$Var1 == cor_all$Var2, "", paste0(sprintf("%.2f", cor_all$rho), cor_all$sig))
+
+ggplot(cor_all, aes(x = Var1, y = Var2, fill = rho)) +
+  geom_tile(color = "white", linewidth = 0.8) +
+  geom_text(aes(label = label), size = 3.2, color = "black") +
+  scale_fill_gradient2(low = "#2166AC", mid = "white", high = "#B2182B", midpoint = 0, limits = c(-1, 1), name = "Spearman rho") +
+  facet_wrap(~Period, ncol = 3) +
+  labs(
+    title = "Figure 3. Spearman Correlation Between Differentiation Dimensions",
+    subtitle = "Pairwise rank correlations among site, architectural, and ceramic variables",
+    caption = "* p < 0.05 | ** p < 0.01 | *** p < 0.001"
+  ) +
+  theme_nb +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1, size = 9),
+    axis.text.y = element_text(size = 9),
+    axis.title = element_blank(),
+    legend.position = "bottom",
+    legend.key.width = unit(2, "cm")
+  )
+```
+
+## Figure 4. PCA Biplot by Period, Colored by Site Class
+
+```{r fig-4-pca, fig.width=10, fig.height=7}
+pd <- site_full %>%
+  select(Period, Site_class, Terr_diam, Simp_Index, prop_elab, prop_storage) %>%
+  na.omit()
+
+pr <- PCA(pd %>% select(Terr_diam, Simp_Index, prop_elab, prop_storage), scale.unit = TRUE, graph = FALSE)
+
+pca_df <- as.data.frame(pr$ind$coord[, 1:2])
+pca_df$Period <- pd$Period
+pca_df$Site_class <- pd$Site_class
+
+var_coords <- as.data.frame(pr$var$coord[, 1:2])
+var_coords$Variable <- c("Terrace Diam.", "Simpson Index (1-L)", "Elab Rate", "Storage Rate")
+
+scale_factor <- 0.85 * min(diff(range(pca_df$Dim.1)), diff(range(pca_df$Dim.2))) / max(sqrt(var_coords$Dim.1^2 + var_coords$Dim.2^2))
+var_coords$x_end <- var_coords$Dim.1 * scale_factor
+var_coords$y_end <- var_coords$Dim.2 * scale_factor
+
+ggplot(pca_df, aes(x = Dim.1, y = Dim.2, color = Site_class, shape = Site_class)) +
+  geom_point(size = 1.8, alpha = 0.6) +
+  stat_ellipse(aes(group = Site_class), level = 0.90, linetype = "dashed", linewidth = 0.6) +
+  geom_segment(
+    data = var_coords,
+    aes(x = 0, y = 0, xend = x_end, yend = y_end),
+    arrow = arrow(length = unit(0.18, "cm"), type = "closed"),
+    color = "grey25",
+    linewidth = 0.55,
+    inherit.aes = FALSE
+  ) +
+  geom_text(
+    data = var_coords,
+    aes(x = x_end * 1.12, y = y_end * 1.12, label = Variable),
+    size = 2.6,
+    color = "grey15",
+    fontface = "italic",
+    inherit.aes = FALSE
+  ) +
+  scale_color_manual(values = sclass_cols, name = "Site class") +
+  scale_shape_manual(values = c(Small = 16, Medium = 17, Large = 15), name = "Site class") +
+  facet_wrap(~Period, ncol = 3) +
+  labs(
+    title = "Figure 4. PCA Biplot of Ceramic and Architectural Variables by Period and Site Class",
+    subtitle = "90% confidence ellipses per site class | Arrows = variable loadings | Site Size excluded",
+    x = paste0("Dim.1 (", round(pr$eig[1, 2], 1), "%)"),
+    y = paste0("Dim.2 (", round(pr$eig[2, 2], 1), "%)")
+  ) +
+  theme_nb +
+  theme(legend.position = "bottom")
+```
+
+## Figure 4b. PERMANOVA and Multivariate Dispersion
+
+```{r fig-4b-permanova}
+pd_clean <- pd %>%
+  select(Period, Site_class, Terr_diam, Simp_Index, prop_elab, prop_storage) %>%
+  na.omit()
+
+vars_num <- pd_clean %>% select(Terr_diam, Simp_Index, prop_elab, prop_storage)
+gower_dist <- daisy(vars_num, metric = "gower")
+
+set.seed(123)
+permanova_result <- adonis2(gower_dist ~ Period + Site_class, data = pd_clean, permutations = 9999, by = "margin")
+
+dispersion_test <- betadisper(gower_dist, pd_clean$Site_class, sqrt.dist = TRUE)
+set.seed(123)
+perm_dispersion <- permutest(dispersion_test, permutations = 9999)
+dist_centroids <- tapply(dispersion_test$distances, pd_clean$Site_class, mean)
+```
+
+## Figure 5. Lorenz Curves by Variable and Period
+
+```{r fig-5-lorenz, fig.width=10, fig.height=12}
+lv <- list(
+  list(nm = "A. Richness", fn = function(p) site_full %>% filter(Period == p, !is.na(Richness)) %>% pull(Richness)),
+  list(nm = "B. Simpson", fn = function(p) site_full %>% filter(Period == p, Simp_Index >= 0) %>% pull(Simp_Index)),
+  list(nm = "C. Elab Rate", fn = function(p) site_full %>% filter(Period == p, !is.na(prop_elab)) %>% pull(prop_elab)),
+  list(nm = "D. Storage Rate", fn = function(p) site_full %>% filter(Period == p, !is.na(prop_storage)) %>% pull(prop_storage)),
+  list(nm = "E. Site Size", fn = function(p) site_full %>% filter(Period == p, Size_HA > 0) %>% pull(Size_HA))
+)
+
+la <- data.frame()
+ga <- data.frame()
+for(l in lv) {
+  for(p in plev) {
+    v <- l$fn(p)
+    v <- v[is.finite(v)]
+    if(length(v) < 5) next
+    lc <- Lc(v)
+    la <- bind_rows(la, data.frame(Variable = l$nm, Period = p, cu = lc$p, cv = lc$L))
+    g <- Gini(v)
+    ci <- gini_ci(v)
+    pz <- round(sum(v == 0) / length(v) * 100, 1)
+    ga <- bind_rows(ga, data.frame(Variable = l$nm, Period = p, Gini = round(g, 4), CI_lo = round(ci[1], 4), CI_hi = round(ci[2], 4), pct_zero = pz))
+  }
+}
+
+la$Period <- factor(la$Period, levels = plev)
+la$Variable <- factor(la$Variable)
+gl <- ga %>% mutate(label = paste0("G=", Gini, "\n[", CI_lo, "-", CI_hi, "]"), cu = 0.08, cv = 0.92)
+gl$Period <- factor(gl$Period, levels = plev)
+gl$Variable <- factor(gl$Variable)
+
+ggplot(la, aes(x = cu, y = cv)) +
+  geom_line(color = "black", linewidth = 0.9) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "grey50", linewidth = 0.4) +
+  geom_label(data = gl, aes(x = cu, y = cv, label = label), size = 2.3, color = "black", fill = "white", linewidth = 0.3, hjust = 0, vjust = 1, inherit.aes = FALSE) +
+  scale_x_continuous(limits = c(0, 1), expand = expansion(mult = 0, add = 0)) +
+  scale_y_continuous(limits = c(0, 1), expand = expansion(mult = 0, add = 0)) +
+  facet_grid(Variable ~ Period) +
+  labs(
+    title = "Figure 5. Lorenz Curves by Variable and Period",
+    subtitle = "Zeros included | Each variable measured separately",
+    x = "Cumulative prop. of sites",
+    y = "Cumulative prop. of variable"
+  ) +
+  theme_nb +
+  theme(panel.spacing = unit(0.6, "lines"))
+```
+
+## Figure 6. Gini Bullet Graph with Bootstrap Confidence Intervals
+
+```{r fig-6-bullet, fig.width=10, fig.height=6}
+set.seed(42)
+R_boot <- 10000
+
+bullet_vars <- list(
+  list(nm = "A. Richness", fn = function(p) site_full %>% filter(Period == p, !is.na(Richness)) %>% pull(Richness)),
+  list(nm = "B. Simpson", fn = function(p) site_full %>% filter(Period == p, Simp_Index >= 0) %>% pull(Simp_Index)),
+  list(nm = "C. Elab Rate", fn = function(p) site_full %>% filter(Period == p, !is.na(prop_elab)) %>% pull(prop_elab)),
+  list(nm = "D. Storage Rate", fn = function(p) site_full %>% filter(Period == p, !is.na(prop_storage)) %>% pull(prop_storage)),
+  list(nm = "E. Site Size", fn = function(p) site_full %>% filter(Period == p, Size_HA > 0) %>% pull(Size_HA))
+)
+
+bullet_data <- data.frame()
+for(l in bullet_vars) {
+  for(p in plev) {
+    v <- l$fn(p)
+    v <- v[is.finite(v)]
+    if(length(v) < 5) next
+    g_obs <- Gini(v)
+    b <- boot(v, function(d, i) Gini(d[i]), R = R_boot)
+    g_boot <- b$t[, 1]
+    ci80 <- quantile(g_boot, c(0.10, 0.90), na.rm = TRUE)
+    ci95 <- quantile(g_boot, c(0.025, 0.975), na.rm = TRUE)
+    ci99 <- quantile(g_boot, c(0.005, 0.995), na.rm = TRUE)
+    pz <- round(sum(v == 0) / length(v) * 100, 1)
+    bullet_data <- bind_rows(bullet_data, data.frame(
+      Variable = l$nm,
+      Period = p,
+      Gini = g_obs,
+      n = length(v),
+      pct_zero = pz,
+      lo80 = ci80[1],
+      hi80 = ci80[2],
+      lo95 = ci95[1],
+      hi95 = ci95[2],
+      lo99 = ci99[1],
+      hi99 = ci99[2]
+    ))
+  }
+}
+
+bullet_data$Variable <- factor(bullet_data$Variable, levels = c("A. Richness", "B. Simpson", "C. Elab Rate", "D. Storage Rate", "E. Site Size"))
+bullet_data$Period <- factor(bullet_data$Period, levels = plev)
+dw <- 0.55
+
+ggplot(bullet_data, aes(x = Variable, y = Gini, color = Period, group = Period)) +
+  geom_hline(yintercept = c(0.25, 0.50, 0.75), linetype = "dotted", color = "grey70", linewidth = 0.3) +
+  geom_linerange(aes(ymin = lo99, ymax = hi99), linewidth = 0.5, position = position_dodge(width = dw)) +
+  geom_linerange(aes(ymin = lo95, ymax = hi95), linewidth = 2, position = position_dodge(width = dw)) +
+  geom_linerange(aes(ymin = lo80, ymax = hi80), linewidth = 4, position = position_dodge(width = dw)) +
+  geom_errorbar(aes(ymin = Gini, ymax = Gini), width = 0.40, linewidth = 0.5, position = position_dodge(width = dw)) +
+  scale_color_manual(values = pcols, name = "Period") +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25), expand = expansion(mult = 0, add = 0.02)) +
+  labs(
+    title = "Figure 6. Gini Coefficients: Bullet Graph with Bootstrap CIs",
+    subtitle = "Bars: thick = 80% CI | medium = 95% CI | thin = 99% CI (R = 10,000)",
+    x = NULL,
+    y = "Gini coefficient",
+    caption = "Horizontal bar = observed Gini"
+  ) +
+  theme_nb +
+  theme(
+    legend.position = "bottom",
+    panel.grid.major.x = element_blank(),
+    axis.text.x = element_text(size = 10, face = "bold", angle = 0, hjust = 0.5)
+  )
+```
+
+## Figure 7. Ceramic Diversity and Architectural Diameter by Site Class and Period
+
+```{r fig-7-means, fig.width=9, fig.height=8}
+vars_mean <- c("Simp_Index", "Richness", "Terr_diam")
+var_labels_mean <- c(Simp_Index = "Simpson Index", Richness = "Ceramic Richness", Terr_diam = "Terrace Diam. (m)")
+
+bm_data <- list()
+for(vv in vars_mean) {
+  for(pp in plev) {
+    for(sc in sclass_lev) {
+      sub <- site_full %>% filter(Period == pp, Site_class == sc, !is.na(.data[[vv]]))
+      if(nrow(sub) < 3) next
+      vals <- sub[[vv]]
+      n <- length(vals)
+      m <- mean(vals)
+      se <- sd(vals) / sqrt(n)
+      df <- n - 1
+      bm_data[[length(bm_data) + 1]] <- data.frame(
+        Variable = var_labels_mean[vv],
+        Period = pp,
+        Site_class = sc,
+        mean = m,
+        ci_lo = m - qt(0.975, df) * se,
+        ci_hi = m + qt(0.975, df) * se
+      )
+    }
+  }
+}
+
+bmd <- bind_rows(bm_data)
+bmd$Period <- factor(bmd$Period, levels = plev)
+bmd$Site_class <- factor(bmd$Site_class, levels = sclass_lev)
+bmd$Variable <- factor(bmd$Variable, levels = unname(var_labels_mean))
+
+ggplot(bmd, aes(x = Site_class, y = mean, color = Site_class)) +
+  geom_errorbar(aes(ymin = ci_lo, ymax = ci_hi), width = 0.15, linewidth = 0.7) +
+  geom_point(size = 2.5) +
+  scale_color_manual(values = sclass_cols, name = "Site class") +
+  facet_grid(Variable ~ Period, scales = "free_y") +
+  labs(
+    title = "Figure 7. Mean Ceramic Diversity, Richness, and Terrace Diameter by Site Class and Period",
+    subtitle = "Point = mean | Error bars = 95% CI",
+    x = "Site Class",
+    y = "Mean value"
+  ) +
+  theme_nb +
+  theme(legend.position = "none", strip.text.y = element_text(angle = 0, hjust = 0))
+
+kw_mean_tests <- setNames(lapply(vars_mean, function(vv) {
+  setNames(lapply(plev, function(pp) {
+    sub <- site_full %>% filter(Period == pp, !is.na(.data[[vv]]))
+    tryCatch(kruskal.test(as.formula(paste(vv, "~ Site_class")), data = sub),
+             error = function(e) NULL)
+  }), plev)
+}), vars_mean)
+```
+
+## Figure 8. Ceramic Proportions by Site Class and Period
+
+```{r fig-8-proportions, fig.width=9, fig.height=8}
+vars_prop <- c("prop_elab", "prop_storage", "prop_serving")
+var_labels_prop <- c(prop_elab = "Elaboration Rate", prop_storage = "Storage Rate", prop_serving = "Serving Rate")
+
+bp_data <- list()
+for(vv in vars_prop) {
+  for(pp in plev) {
+    for(sc in sclass_lev) {
+      sub <- site_full %>% filter(Period == pp, Site_class == sc, !is.na(.data[[vv]]))
+      if(nrow(sub) < 3) next
+      vals <- sub[[vv]]
+      n <- length(vals)
+      p_hat <- mean(vals)
+      se <- sqrt(p_hat * (1 - p_hat) / n)
+      df <- n - 1
+      bp_data[[length(bp_data) + 1]] <- data.frame(
+        Variable = var_labels_prop[vv],
+        Period = pp,
+        Site_class = sc,
+        prop = p_hat,
+        ci_lo = max(0, p_hat - qt(0.975, df) * se),
+        ci_hi = min(1, p_hat + qt(0.975, df) * se)
+      )
+    }
+  }
+}
+
+bpd <- bind_rows(bp_data)
+bpd$Period <- factor(bpd$Period, levels = plev)
+bpd$Site_class <- factor(bpd$Site_class, levels = sclass_lev)
+bpd$Variable <- factor(bpd$Variable, levels = unname(var_labels_prop))
+
+ggplot(bpd, aes(x = Site_class, y = prop, color = Site_class)) +
+  geom_errorbar(aes(ymin = ci_lo, ymax = ci_hi), width = 0.15, linewidth = 0.7) +
+  geom_point(size = 2.5) +
+  scale_color_manual(values = sclass_cols, name = "Site class") +
+  facet_grid(Variable ~ Period, scales = "free_y") +
+  labs(
+    title = "Figure 8. Ceramic Proportions by Site Class and Period",
+    subtitle = "Point = proportion | Error bars = 95% CI (binomial SE)",
+    x = "Site Class",
+    y = "Proportion"
+  ) +
+  theme_nb +
+  theme(legend.position = "none", strip.text.y = element_text(angle = 0, hjust = 0))
+
+kw_proportion_tests <- setNames(lapply(vars_prop, function(vv) {
+  setNames(lapply(plev, function(pp) {
+    sub <- site_full %>% filter(Period == pp, !is.na(.data[[vv]]))
+    tryCatch(kruskal.test(as.formula(paste(vv, "~ Site_class")), data = sub),
+             error = function(e) NULL)
+  }), plev)
+}), vars_prop)
+```
+
+# CERAMIC SIZE TESTS
+
+## Vessel Rim Diameter by Site Class and Site Area
+
+```{r rim-diameter-tests}
+if(!"Rim_diam" %in% names(site_full)) {
+  stop("The variable Rim_diam is not present in site_full. Check the input shapefiles or column names.")
+}
+
+rim_base <- site_full %>%
+  mutate(
+    Rim_diam = suppressWarnings(as.numeric(Rim_diam)),
+    Size_HA = suppressWarnings(as.numeric(Size_HA)),
+    Rim_diam_valid = ifelse(!is.na(Rim_diam) & is.finite(Rim_diam) & Rim_diam > 0, Rim_diam, NA_real_)
+  )
+
+rim_valid <- rim_base %>%
+  filter(
+    !is.na(Rim_diam_valid),
+    is.finite(Rim_diam_valid),
+    is.finite(Size_HA),
+    Size_HA > 0,
+    !is.na(Period),
+    !is.na(Site_class)
+  )
+
+rim_desc_summary <- rim_valid %>%
+  group_by(Period, Site_class) %>%
+  summarise(
+    n_sites = n(),
+    mean_Rim_diam = round(mean(Rim_diam_valid, na.rm = TRUE), 3),
+    median_Rim_diam = round(median(Rim_diam_valid, na.rm = TRUE), 3),
+    trim10_Rim_diam = round(mean(Rim_diam_valid, trim = 0.10, na.rm = TRUE), 3),
+    sd_Rim_diam = round(sd(Rim_diam_valid, na.rm = TRUE), 3),
+    iqr_Rim_diam = round(IQR(Rim_diam_valid, na.rm = TRUE), 3),
+    min_Rim_diam = round(min(Rim_diam_valid, na.rm = TRUE), 3),
+    max_Rim_diam = round(max(Rim_diam_valid, na.rm = TRUE), 3),
+    .groups = "drop"
+  )
+
+
+run_rim_kw <- function(dat, period_name) {
+  sub <- dat %>%
+    filter(Period == period_name) %>%
+    filter(!is.na(Rim_diam_valid), is.finite(Rim_diam_valid), !is.na(Site_class)) %>%
+    droplevels()
+  group_counts <- table(sub$Site_class)
+  group_counts <- group_counts[group_counts > 0]
+  if(nrow(sub) < 6 || length(group_counts) < 2 || any(group_counts < 2)) {
+    return(data.frame(
+      Period = period_name,
+      n_sites = nrow(sub),
+      groups = paste(names(group_counts), group_counts, sep = "=", collapse = "; "),
+      selected_test = "Not run: insufficient data",
+      statistic = NA_real_,
+      df = NA_real_,
+      p_value = NA_real_,
+      effect_size = NA_real_,
+      effect_label = "epsilon_squared",
+      decision = "Not enough data",
+      stringsAsFactors = FALSE
+    ))
+  }
+  kw <- kruskal.test(Rim_diam_valid ~ Site_class, data = sub)
+  data.frame(
+    Period = period_name,
+    n_sites = nrow(sub),
+    groups = paste(names(group_counts), group_counts, sep = "=", collapse = "; "),
+    selected_test = "Kruskal-Wallis",
+    statistic = unname(kw$statistic),
+    df = unname(kw$parameter),
+    p_value = kw$p.value,
+    effect_size = epsilon_sq_kw(unname(kw$statistic), nrow(sub), length(group_counts)),
+    effect_label = "epsilon_squared",
+    decision = ifelse(kw$p.value < 0.05, "Significant", "Not significant"),
+    stringsAsFactors = FALSE
+  )
+}
+
+run_rim_spearman <- function(dat, period_name) {
+  sub <- dat %>%
+    filter(Period == period_name) %>%
+    filter(!is.na(Rim_diam_valid), is.finite(Rim_diam_valid), is.finite(Size_HA), Size_HA > 0) %>%
+    droplevels()
+  if(nrow(sub) < 4 || length(unique(sub$Rim_diam_valid)) < 3 || length(unique(sub$Size_HA)) < 3) {
+    return(data.frame(
+      Period = period_name,
+      n_sites = nrow(sub),
+      selected_test = "Not run: insufficient data",
+      rho = NA_real_,
+      statistic = NA_real_,
+      p_value = NA_real_,
+      decision = "Not enough data",
+      stringsAsFactors = FALSE
+    ))
+  }
+  sp <- cor.test(sub$Rim_diam_valid, sub$Size_HA, method = "spearman", exact = FALSE)
+  data.frame(
+    Period = period_name,
+    n_sites = nrow(sub),
+    selected_test = "Spearman rank correlation",
+    rho = unname(sp$estimate),
+    statistic = unname(sp$statistic),
+    p_value = sp$p.value,
+    decision = ifelse(sp$p.value < 0.05, "Significant", "Not significant"),
+    stringsAsFactors = FALSE
+  )
+}
+
+rim_kw_results <- bind_rows(lapply(plev, function(pp) run_rim_kw(rim_valid, pp)))
+rim_spearman_results <- bind_rows(lapply(plev, function(pp) run_rim_spearman(rim_valid, pp)))
+```
+
+# FIGURES — Block 2: Regional Scale
+
+## Figure 9. Spatial Distribution of Elaboration Rate by Period
+
+```{r fig-9-elaboration-map, fig.width=10, fig.height=7}
+elab_map_nb <- sites_ceramic %>%
+  filter(Period != "Tairona") %>%
+  mutate(prop_elab = ifelse(Tot_sherds > 0, Decorated / Tot_sherds, 0))
+
+elab_map_tai <- poly_tai_full %>%
+  select(Period, site_id, Size_HA, Site_class, Tot_sherds, Decorated, prop_elab, geometry)
+
+elab_map <- bind_rows(elab_map_nb, elab_map_tai)
+elab_map$Period <- factor(elab_map$Period, levels = plev)
+
+ggplot() +
+  geom_sf(data = survey, fill = "grey97", color = "black", linetype = "dashed", linewidth = 0.5) +
+  geom_sf(data = elab_map, aes(fill = prop_elab), color = "black", linewidth = 0.3) +
+  scale_fill_viridis_c(name = "Elaboration rate", option = "plasma", limits = c(0, max(elab_map$prop_elab, na.rm = TRUE)), breaks = c(0, 0.25, 0.5, 0.75, 1)) +
+  facet_wrap(~Period, ncol = 3) +
+  annotation_scale(location = "bl", width_hint = 0.2, text_col = "black", line_col = "black", text_cex = 0.6) +
+  annotation_north_arrow(location = "tr", which_north = "true", height = unit(0.7, "cm"), width = unit(0.7, "cm"), style = north_arrow_fancy_orienteering(text_col = "black", line_col = "black")) +
+  labs(
+    title = "Figure 9. Spatial Distribution of Elaboration Rate by Period",
+    subtitle = "Fill = elaboration rate"
+  ) +
+  theme_map +
+  theme(legend.position = "bottom", legend.key.width = unit(1.5, "cm"),
+        legend.title.position = "top", legend.title = element_text(hjust = 0.5))
+```
+
+## Figure 10. LISA Clusters of Elaboration Rate by Period
+
+```{r fig-10-lisa, fig.width=10, fig.height=7}
+lisa_all <- bind_rows(lisa_site_results)
+lisa_all$Period <- factor(lisa_all$Period, levels = plev)
+
+lisa_colors <- c(
+  "High-High" = "#d7191c",
+  "Low-Low" = "#2c7bb6",
+  "High-Low" = "#fdae61",
+  "Low-High" = "#abd9e9",
+  "Not significant" = "grey85"
+)
+
+ggplot() +
+  geom_sf(data = survey, fill = "grey97", color = "black", linetype = "dashed", linewidth = 0.5) +
+  geom_sf(data = lisa_all, aes(fill = LISA), color = "grey40", linewidth = 0.1) +
+  scale_fill_manual(values = lisa_colors, name = "LISA Cluster") +
+  facet_wrap(~Period, ncol = 3) +
+  annotation_scale(location = "bl", width_hint = 0.2, text_col = "black", line_col = "black", text_cex = 0.6) +
+  annotation_north_arrow(location = "tr", which_north = "true", height = unit(0.7, "cm"), width = unit(0.7, "cm"), style = north_arrow_fancy_orienteering(text_col = "black", line_col = "black")) +
+  labs(
+    title = "Figure 10. LISA Clusters of Elaboration Rate by Period",
+    subtitle = "Terrace-based Local Moran's I aggregated to site polygons (p < 0.05).",
+    caption = "Each site inherits the dominant terrace-level cluster"
+  ) +
+  theme_map +
+  theme(legend.position = "bottom")
+```
+
+## Figure 11. Rank-Size by Period
+
+```{r fig-11-rank-size, fig.width=10, fig.height=5}
+mkp <- function(d, pn, r) {
+  pd <- d %>% filter(Period == pn)
+  rr <- r %>% filter(Period == pn)
+  an <- sprintf("A = %.3f\n[%.3f, %.3f]", rr$A, rr$CI_lower, rr$CI_upper)
+  ggplot(pd, aes(x = Rank)) +
+    geom_ribbon(aes(ymin = Lower, ymax = Upper), fill = "grey82", na.rm = TRUE) +
+    geom_line(aes(y = LogNormal), linetype = "dashed", color = "black", linewidth = 0.7) +
+    geom_line(aes(y = Observed), color = "#d7191c", linewidth = 1) +
+    annotate("text", x = min(pd$Rank) * 1.8, y = max(pd$Observed) * 0.35, label = an, hjust = 0, vjust = 1, size = 3.2, fontface = "bold", color = "black") +
+    scale_x_log10(labels = comma, expand = expansion(mult = 0, add = 0)) +
+    scale_y_log10(labels = comma, expand = expansion(mult = 0, add = 0)) +
+    theme_nb +
+    theme(plot.title = element_text(size = 10, face = "bold", hjust = 0.5)) +
+    labs(title = paste0("Rio Frio - ", pn), x = "Rank", y = "Size (ha)")
+}
+
+pl <- lapply(plev, function(pp) mkp(rsp, pp, rsr))
+(pl[[1]] | pl[[2]] | pl[[3]]) +
+  plot_annotation(
+    title = "Figure 11. Rank-Size",
+    subtitle = "Red = Observed | Dashed = Log-Normal | Grey = 90% Bootstrap CI",
+    caption = "A > 0 = Convex | A < 0 = Primate",
+    theme = theme(plot.title = element_text(color = "black", face = "bold"), plot.subtitle = element_text(color = "black"), plot.caption = element_text(color = "black"))
+  )
+```
+
+## Figure 12. Coefficient B: Demographic and Ceramic Centralization
+
+```{r fig-12-coefficient-b, fig.width=10, fig.height=10}
+ml <- c("A", "B", "C")
+sl <- c("D", "E", "F")
+dl <- c("G", "H", "I")
+rmaps <- list()
+pstr <- list()
+pdec <- list()
+
+for(i in seq_along(plev)) {
+  per <- plev[i]
+  ba <- B_all[[per]]
+  map_polys <- sites_map %>% filter(Period == per)
+  rsf_ <- ring_sf_list[[per]]
+  
+  rmaps[[per]] <- ggplot() +
+    geom_sf(data = survey, fill = "grey95", color = "black", linetype = "dashed", linewidth = 0.4) +
+    geom_sf(data = rsf_, aes(fill = count_str), color = "steelblue4", linewidth = 0.3) +
+    geom_sf(data = map_polys, fill = NA, color = "darkred", linewidth = 0.2) +
+    scale_fill_gradient(low = "lightyellow", high = "steelblue4", name = "Structures") +
+    annotation_scale(location = "bl", width_hint = 0.2, text_col = "black", line_col = "black", text_cex = 0.6) +
+    annotation_north_arrow(location = "tl", which_north = "true", height = unit(0.6, "cm"), width = unit(0.6, "cm"), style = north_arrow_fancy_orienteering(text_col = "black", line_col = "black")) +
+    labs(title = paste0(ml[i], ". ", per), subtitle = sprintf("B_str = %.4f [%.4f, %.4f]", ba$Bs$B, ba$Bs$ci[1], ba$Bs$ci[2])) +
+    theme_map +
+    theme(legend.position = "right", plot.title = element_text(face = "bold", size = 10))
+  
+  cs <- rsf_$count_str
+  cd <- rsf_$count_dec
+  Bs <- ba$Bs
+  Bd <- ba$Bd
+  Bt <- ba$Bt
+  
+  dfs <- data.frame(Ring = seq_along(cs), Pct = Bs$prop * 100, lo = Bs$ci_lo_90, hi = Bs$ci_hi_90)
+  pstr[[per]] <- ggplot(dfs, aes(x = Ring, y = Pct)) +
+    geom_ribbon(aes(ymin = pmax(lo, 0), ymax = hi), fill = "grey70") +
+    geom_line(color = "black", linewidth = 1) +
+    geom_point(color = "black", size = 1.5) +
+    scale_x_continuous(breaks = 1:12, expand = expansion(mult = 0, add = 0)) +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.04), add = 0)) +
+    labs(title = paste0(sl[i], ". ", per, " - Structures"), subtitle = sprintf("B = %.4f", Bs$B), x = "Ring", y = "Percent (%)") +
+    theme_nb +
+    theme(plot.title = element_text(face = "bold", size = 10))
+  
+  if(!is.null(Bd) && ba$td > 0) {
+    dfd <- data.frame(Ring = seq_along(cd), Pct = Bd$prop * 100, lo = Bd$ci_lo_90, hi = Bd$ci_hi_90,
+                      Pct_all = Bt$prop * 100)
+    pdec[[per]] <- ggplot(dfd, aes(x = Ring, y = Pct)) +
+      geom_ribbon(aes(ymin = pmax(lo, 0), ymax = hi), fill = "grey70") +
+      geom_line(aes(y = Pct_all), color = "grey20", linetype = "dashed", linewidth = 0.8) +
+      geom_line(color = "#d7191c", linewidth = 1) +
+      geom_point(color = "#d7191c", size = 1.5) +
+      scale_x_continuous(breaks = 1:12, expand = expansion(mult = 0, add = 0)) +
+      scale_y_continuous(expand = expansion(mult = c(0, 0.04), add = 0)) +
+      labs(title = paste0(dl[i], ". ", per, " - Decorated sherds"),
+           subtitle = sprintf("B decorated = %.4f\nB all sherds (dashed) = %.4f", Bd$B, Bt$B), x = "Ring", y = "Percent (%)") +
+      theme_nb +
+      theme(plot.title = element_text(face = "bold", size = 10))
+  } else {
+    pdec[[per]] <- ggplot() + theme_void() + labs(title = paste0(dl[i], ". ", per, " - No data"))
+  }
+}
+
+(rmaps[[1]] | rmaps[[2]] | rmaps[[3]]) /
+  (pstr[[1]] | pstr[[2]] | pstr[[3]]) /
+  (pdec[[1]] | pdec[[2]] | pdec[[3]]) +
+  plot_annotation(
+    title = "Figure 12. Coefficient B: Demographic and Ceramic Centralization",
+    subtitle = "Row 1: Ring maps | Row 2: Structure prop. + 90% CI | Row 3: Decorated sherd prop. + 90% CI, all sherds dashed",
+    theme = theme(plot.title = element_text(face = "bold", size = 13, color = "black"), plot.subtitle = element_text(color = "black"))
+  )
+
+decorated_distance_models <- setNames(lapply(plev, function(pp) {
+  pm <- B_params[[pp]]
+  wfd <- sites_ceramic %>% filter(Period == pp, Tot_sherds > 0) %>% st_centroid()
+  xy <- st_coordinates(wfd)
+  wfd_df <- wfd %>%
+    st_drop_geometry() %>%
+    mutate(dist_km = sqrt((xy[, 1] - pm$cx)^2 + (xy[, 2] - pm$cy)^2) / 1000)
+  fit <- glm(cbind(Decorated, Tot_sherds - Decorated) ~ dist_km,
+             family = quasibinomial, data = wfd_df)
+  list(model = fit, hc3 = lmtest::coeftest(fit, vcov. = sandwich::vcovHC(fit, type = "HC3")))
+}), plev)
+```
+
+# FIGURE 13 — Comparative GINI Chiefdom Context
+
+## GINI Project Data and Río Frío Polygon-Level Terrace-Area Gini
+
+```{r fig-13-data}
+load_github_rdata("GINI_DATABASE_ALL_RECORDS.RData")
+gini_file <- "GitHub: GINI_DATABASE_ALL_RECORDS.RData"
+
+required_gini_cols <- c("site_id", "Site", "Bigregion", "Region", "Subregion", "Subarea", "SitePhase", "BeginSite", "EndSite", "HousePhase", "BeginHouse", "EndHouse", "TotalAreaHouse", "TypeOfPolity")
+missing_gini_cols <- setdiff(required_gini_cols, names(gini_all))
+if(length(missing_gini_cols) > 0) {
+  stop("Missing expected GINI columns: ", paste(missing_gini_cols, collapse = ", "))
+}
+
+gini_house <- gini_all %>%
+  mutate(
+    TotalAreaHouse_num = as_num(TotalAreaHouse),
+    BeginHouse_num = as_num(BeginHouse),
+    EndHouse_num = as_num(EndHouse),
+    BeginSite_num = as_num(BeginSite),
+    EndSite_num = as_num(EndSite),
+    TypeOfPolity_num = as_num(TypeOfPolity),
+    TypeOfPolity_txt = as.character(TypeOfPolity),
+    PolityGroup = case_when(
+      TypeOfPolity_num == 4 ~ "GINI Simple Chiefdom",
+      TypeOfPolity_num == 5 ~ "GINI Complex Chiefdom",
+      grepl("simple.*chiefdom", TypeOfPolity_txt, ignore.case = TRUE) ~ "GINI Simple Chiefdom",
+      grepl("complex.*chiefdom", TypeOfPolity_txt, ignore.case = TRUE) ~ "GINI Complex Chiefdom",
+      TRUE ~ NA_character_
+    )
+  ) %>%
+  filter(is.finite(TotalAreaHouse_num), TotalAreaHouse_num > 0, !is.na(PolityGroup))
+
+gini_chiefdom_site <- gini_house %>%
+  group_by(site_id) %>%
+  filter(n() >= 5, n_distinct(TotalAreaHouse_num) >= 2) %>%
+  summarise(
+    Site = first_non_na(Site),
+    Bigregion = first_non_na(Bigregion),
+    Region = first_non_na(Region),
+    Subregion = first_non_na(Subregion),
+    Subarea = first_non_na(Subarea),
+    SitePhase = first_non_na(SitePhase),
+    BeginSite = safe_min(BeginSite_num),
+    EndSite = safe_max(EndSite_num),
+    BeginHouse = safe_min(BeginHouse_num),
+    EndHouse = safe_max(EndHouse_num),
+    PolityGroup = first_non_na(PolityGroup),
+    TypeOfPolity = first_non_na(TypeOfPolity_num),
+    n_houses = n(),
+    n_distinct_house_area = n_distinct(TotalAreaHouse_num),
+    mean_house_area = mean(TotalAreaHouse_num, na.rm = TRUE),
+    median_house_area = median(TotalAreaHouse_num, na.rm = TRUE),
+    sdlog_house_area = sd(log(TotalAreaHouse_num), na.rm = TRUE),
+    gini_house_area = ineq::Gini(TotalAreaHouse_num),
+    .groups = "drop"
+  ) %>%
+  filter(is.finite(gini_house_area), gini_house_area >= 0, gini_house_area <= 1)
+
+load_github_rdata("RF13_NEG_POLY_GINI.RData")
+load_github_rdata("RF13_BUR_POLY_GINI.RData")
+load_github_rdata("RF13_TAI_POLY_GINI.RData")
+
+process_rf13_poly <- function(sf_obj, period_name) {
+  sf_obj %>%
+    st_transform(scrs) %>%
+    mutate(across(where(is.numeric), ~ dplyr::na_if(.x, -9999))) %>%
+    mutate(
+      Period = as.character(Period),
+      Period = ifelse(is.na(Period) | Period == "", period_name, Period),
+      Period = factor(Period, levels = plev),
+      Poly_ID = as.character(Poly_ID),
+      Size_HA = as_num(Size_HA),
+      nTerr = as_num(nTerr),
+      nArea = as_num(nArea),
+      MeanDiam = as_num(MeanDiam),
+      MedDiam = as_num(MedDiam),
+      MeanArea = as_num(MeanArea),
+      MedArea = as_num(MedArea),
+      SDLogArea = as_num(SDLogArea),
+      GiniArea = as_num(GiniArea)
+    ) %>%
+    filter(Period == period_name)
+}
+
+riofrio_poly_gini_sf <- bind_rows(
+  process_rf13_poly(rf13_neg, "Neguanje"),
+  process_rf13_poly(rf13_bur, "Buritaca"),
+  process_rf13_poly(rf13_tai, "Tairona")
+)
+
+riofrio_polygon_check <- riofrio_poly_gini_sf %>%
+  st_drop_geometry() %>%
+  group_by(Period) %>%
+  summarise(
+    n_polygons = n(),
+    n_polygons_with_gini = sum(is.finite(GiniArea) & GiniArea >= 0 & GiniArea <= 1),
+    n_polygons_without_gini = sum(!is.finite(GiniArea) | GiniArea < 0 | GiniArea > 1),
+    n_polygons_n1 = sum(nTerr == 1, na.rm = TRUE),
+    n_polygons_n2plus = sum(nTerr >= 2, na.rm = TRUE),
+    n_polygons_n5plus = sum(nTerr >= 5, na.rm = TRUE),
+    n_terraces = sum(nTerr, na.rm = TRUE),
+    median_n_terraces = median(nTerr, na.rm = TRUE),
+    max_n_terraces = max(nTerr, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+riofrio_site_gini <- riofrio_poly_gini_sf %>%
+  st_drop_geometry() %>%
+  filter(is.finite(GiniArea), GiniArea >= 0, GiniArea <= 1, is.finite(nTerr), nTerr >= 2) %>%
+  mutate(
+    Group = paste("Rio Frio", as.character(Period)),
+    Source = "Rio Frio",
+    site_id_gini = Poly_ID,
+    n_terraces = nTerr,
+    n_distinct_area = nArea,
+    mean_area_m2 = MeanArea,
+    median_area_m2 = MedArea,
+    sdlog_area = SDLogArea,
+    gini_terrace_area = GiniArea,
+    gini_value = GiniArea
+  )
+
+riofrio_site_gini_summary_by_period <- riofrio_site_gini %>%
+  group_by(Period) %>%
+  summarise(
+    n_site_ginis = n(),
+    median_gini = median(gini_value, na.rm = TRUE),
+    median_gini_corrected = median(gini_value * n_terraces / (n_terraces - 1), na.rm = TRUE),
+    mean_gini = mean(gini_value, na.rm = TRUE),
+    q1_gini = quantile(gini_value, 0.25, na.rm = TRUE),
+    q3_gini = quantile(gini_value, 0.75, na.rm = TRUE),
+    min_gini = min(gini_value, na.rm = TRUE),
+    max_gini = max(gini_value, na.rm = TRUE),
+    median_n_terraces = median(n_terraces, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+riofrio_terraces_gini <- str_all %>%
+  st_drop_geometry() %>%
+  mutate(
+    Period = factor(as.character(Period), levels = plev),
+    Diam_Terra = as_num(Diam_Terra),
+    TerraceArea_m2 = pi * (Diam_Terra / 2)^2
+  ) %>%
+  filter(is.finite(Diam_Terra), Diam_Terra > 0, is.finite(TerraceArea_m2), TerraceArea_m2 > 0)
+
+riofrio_terrace_check <- riofrio_terraces_gini %>%
+  group_by(Period) %>%
+  summarise(
+    n_terraces = n(),
+    n_distinct_area = n_distinct(TerraceArea_m2),
+    min_diameter_m = min(Diam_Terra),
+    median_diameter_m = median(Diam_Terra),
+    mean_diameter_m = mean(Diam_Terra),
+    max_diameter_m = max(Diam_Terra),
+    min_area_m2 = min(TerraceArea_m2),
+    median_area_m2 = median(TerraceArea_m2),
+    mean_area_m2 = mean(TerraceArea_m2),
+    max_area_m2 = max(TerraceArea_m2),
+    .groups = "drop"
+  )
+
+riofrio_period_gini <- riofrio_terraces_gini %>%
+  group_by(Period) %>%
+  summarise(
+    n_terraces = n(),
+    n_distinct_area = n_distinct(TerraceArea_m2),
+    mean_area_m2 = mean(TerraceArea_m2),
+    median_area_m2 = median(TerraceArea_m2),
+    sdlog_area = sd(log(TerraceArea_m2)),
+    gini_terrace_area = ineq::Gini(TerraceArea_m2),
+    .groups = "drop"
+  ) %>%
+  rowwise() %>%
+  mutate(ci = list(gini_boot_ci(riofrio_terraces_gini$TerraceArea_m2[riofrio_terraces_gini$Period == Period], R = 10000))) %>%
+  tidyr::unnest(ci) %>%
+  ungroup()
+
+gini_chiefdom_compare <- gini_chiefdom_site %>%
+  transmute(
+    Group = PolityGroup,
+    Source = "GINI Project",
+    Period = NA_character_,
+    Site = as.character(Site),
+    n_units = n_houses,
+    Gini = gini_house_area
+  )
+
+riofrio_compare <- riofrio_site_gini %>%
+  transmute(
+    Group = Group,
+    Source = "Rio Frio",
+    Period = as.character(Period),
+    Site = site_id_gini,
+    n_units = n_terraces,
+    Gini = gini_value
+  )
+
+fig13_compare <- bind_rows(gini_chiefdom_compare, riofrio_compare) %>%
+  mutate(
+    Group = factor(Group, levels = names(chiefdom_cols)),
+    Gini_raw = Gini,
+    Gini = Gini * n_units / (n_units - 1)
+  )
+
+fig13_summary <- fig13_compare %>%
+  group_by(Source, Group) %>%
+  summarise(
+    n_site_ginis = n(),
+    median_gini_raw = median(Gini_raw, na.rm = TRUE),
+    median_gini = median(Gini, na.rm = TRUE),
+    mean_gini = mean(Gini, na.rm = TRUE),
+    q1_gini = quantile(Gini, 0.25, na.rm = TRUE),
+    q3_gini = quantile(Gini, 0.75, na.rm = TRUE),
+    min_gini = min(Gini, na.rm = TRUE),
+    max_gini = max(Gini, na.rm = TRUE),
+    median_n_units = median(n_units, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+chiefdom_corrected <- gini_chiefdom_site %>% mutate(gini_corr = gini_house_area * n_houses / (n_houses - 1))
+chiefdom_global_values <- chiefdom_corrected$gini_corr
+chiefdom_simple_values <- chiefdom_corrected %>% filter(PolityGroup == "GINI Simple Chiefdom") %>% pull(gini_corr)
+chiefdom_complex_values <- chiefdom_corrected %>% filter(PolityGroup == "GINI Complex Chiefdom") %>% pull(gini_corr)
+
+riofrio_site_gini <- riofrio_site_gini %>%
+  mutate(
+    gini_corr = gini_value * n_terraces / (n_terraces - 1),
+    percentile_all_chiefdoms = ecdf(chiefdom_global_values)(gini_corr) * 100,
+    percentile_simple_chiefdoms = if(length(chiefdom_simple_values) > 0) ecdf(chiefdom_simple_values)(gini_corr) * 100 else NA_real_,
+    percentile_complex_chiefdoms = if(length(chiefdom_complex_values) > 0) ecdf(chiefdom_complex_values)(gini_corr) * 100 else NA_real_
+  )
+
+riofrio_percentile_summary <- riofrio_site_gini %>%
+  group_by(Period) %>%
+  summarise(
+    n_site_ginis = n(),
+    median_gini_corrected = median(gini_corr, na.rm = TRUE),
+    mean_gini_corrected = mean(gini_corr, na.rm = TRUE),
+    median_percentile_all_chiefdoms = median(percentile_all_chiefdoms, na.rm = TRUE),
+    median_percentile_simple_chiefdoms = median(percentile_simple_chiefdoms, na.rm = TRUE),
+    median_percentile_complex_chiefdoms = median(percentile_complex_chiefdoms, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+fig13_kw <- kruskal.test(Gini ~ Group, data = fig13_compare)
+fig13_kw_table <- tibble(
+  test = "Kruskal-Wallis",
+  statistic = unname(fig13_kw$statistic),
+  df = unname(fig13_kw$parameter),
+  p_value = fig13_kw$p.value,
+  p_display = fmt_p(fig13_kw$p.value),
+  epsilon_squared = epsilon_sq_kw(unname(fig13_kw$statistic), nrow(fig13_compare), nlevels(fig13_compare$Group))
+)
+
+fig13_pairwise <- pairwise.wilcox.test(fig13_compare$Gini, fig13_compare$Group, p.adjust.method = "holm", exact = FALSE)
+fig13_pairwise_table <- as.data.frame(as.table(fig13_pairwise$p.value)) %>%
+  filter(!is.na(Freq)) %>%
+  rename(group_1 = Var1, group_2 = Var2, p_holm = Freq) %>%
+  mutate(
+    p_holm_display = fmt_p(p_holm),
+    p_holm = round(p_holm, 6)
+  )
+
+fig13_compare_n5 <- fig13_compare %>% filter(n_units >= 5)
+fig13_summary_n5 <- fig13_compare_n5 %>%
+  group_by(Source, Group) %>%
+  summarise(
+    n_site_ginis = n(),
+    median_gini_raw = median(Gini_raw, na.rm = TRUE),
+    median_gini = median(Gini, na.rm = TRUE),
+    q1_gini = quantile(Gini, 0.25, na.rm = TRUE),
+    q3_gini = quantile(Gini, 0.75, na.rm = TRUE),
+    .groups = "drop"
+  )
+fig13_kw_n5 <- kruskal.test(Gini ~ Group, data = fig13_compare_n5)
+fig13_pairwise_n5 <- pairwise.wilcox.test(fig13_compare_n5$Gini, fig13_compare_n5$Group, p.adjust.method = "holm", exact = FALSE)
+fig13_pairwise_n5_table <- as.data.frame(as.table(fig13_pairwise_n5$p.value)) %>%
+  filter(!is.na(Freq)) %>%
+  rename(group_1 = Var1, group_2 = Var2, p_holm = Freq) %>%
+  mutate(p_holm_display = fmt_p(p_holm), p_holm = round(p_holm, 6))
+```
+
+## Figure 13. Río Frío Residential Terrace-Area Gini in the GINI Chiefdom Comparative Context
+
+```{r fig-13-plot, fig.width=14, fig.height=9}
+get_p_label <- function(g1, g2) {
+  idx <- which((fig13_pairwise_table$group_1 == g1 & fig13_pairwise_table$group_2 == g2) | 
+                 (fig13_pairwise_table$group_1 == g2 & fig13_pairwise_table$group_2 == g1))
+  val <- fig13_pairwise_table$p_holm_display[idx][1]
+  
+  if (grepl("<", val)) {
+    return(paste0("italic(p) ", val))
+  } else {
+    return(paste0("italic(p) == ", val))
+  }
+}
+
+lbl_1_2 <- get_p_label("GINI Simple Chiefdom", "GINI Complex Chiefdom")
+lbl_2_3 <- get_p_label("GINI Complex Chiefdom", "Rio Frio Neguanje")
+lbl_2_4 <- get_p_label("GINI Complex Chiefdom", "Rio Frio Buritaca")
+lbl_2_5 <- get_p_label("GINI Complex Chiefdom", "Rio Frio Tairona")
+
+p13a <- ggplot(fig13_compare, aes(x = Group, y = Gini, fill = Group)) +
+  geom_jitter(aes(color = Group), width = 0.16, height = 0, size = 1.7, alpha = 0.75, show.legend = FALSE) +
+  geom_boxplot(outlier.shape = NA, color = "black", alpha = 0.55, width = 0.10) +
+  scale_fill_manual(values = chiefdom_cols, guide = "none") +
+  scale_color_manual(values = chiefdom_cols, guide = "none") +
+  scale_y_continuous(limits = c(0, 1.05), breaks = seq(0, 1, 0.25)) +
+  scale_x_discrete(labels = c(
+    "GINI Simple Chiefdom" = "GINI Simple\nChiefdom",
+    "GINI Complex Chiefdom" = "GINI Complex\nChiefdom",
+    "Rio Frio Neguanje" = "Rio Frio\nNeguanje",
+    "Rio Frio Buritaca" = "Rio Frio\nBuritaca",
+    "Rio Frio Tairona" = "Rio Frio\nTairona"
+  )) +
+  labs(
+    x = NULL,
+    y = "Gini coefficient (small-sample corrected)",
+    title = "Polygon-level comparison"
+  ) +
+  annotate("segment", x = 1, xend = 2, y = 0.71, yend = 0.71, linewidth = 0.5) +
+  annotate("segment", x = 1, xend = 1, y = 0.69, yend = 0.71, linewidth = 0.5) +
+  annotate("segment", x = 2, xend = 2, y = 0.69, yend = 0.71, linewidth = 0.5) +
+  annotate("text", x = 1.5, y = 0.73, label = lbl_1_2, parse = TRUE, size = 3.5) +
+  annotate("segment", x = 2, xend = 3, y = 0.81, yend = 0.81, linewidth = 0.5) +
+  annotate("segment", x = 2, xend = 2, y = 0.79, yend = 0.81, linewidth = 0.5) +
+  annotate("segment", x = 3, xend = 3, y = 0.79, yend = 0.81, linewidth = 0.5) +
+  annotate("text", x = 2.5, y = 0.83, label = lbl_2_3, parse = TRUE, size = 3.5) +
+  annotate("segment", x = 2, xend = 4, y = 0.91, yend = 0.91, linewidth = 0.5) +
+  annotate("segment", x = 2, xend = 2, y = 0.89, yend = 0.91, linewidth = 0.5) +
+  annotate("segment", x = 4, xend = 4, y = 0.89, yend = 0.91, linewidth = 0.5) +
+  annotate("text", x = 3.0, y = 0.93, label = lbl_2_4, parse = TRUE, size = 3.5) +
+  annotate("segment", x = 2, xend = 5, y = 1.01, yend = 1.01, linewidth = 0.5) +
+  annotate("segment", x = 2, xend = 2, y = 0.99, yend = 1.01, linewidth = 0.5) +
+  annotate("segment", x = 5, xend = 5, y = 0.99, yend = 1.01, linewidth = 0.5) +
+  annotate("text", x = 3.5, y = 1.03, label = lbl_2_5, parse = TRUE, size = 3.5) +
+  theme_nb +
+  theme(
+    axis.text.x = element_text(angle = 0, hjust = 0.5, size = 10, color = "black"),
+    plot.title = element_text(face = "bold", size = 15),
+    axis.title.y = element_text(face = "bold", size = 12)
+  )
+
+p13b <- ggplot(fig13_summary, aes(x = Group, y = median_gini, color = Group)) +
+  geom_errorbar(aes(ymin = q1_gini, ymax = q3_gini), width = 0.18, linewidth = 1) +
+  geom_point(size = 3.5) +
+  coord_flip() +
+  scale_color_manual(values = chiefdom_cols, guide = "none") +
+  scale_y_continuous(limits = c(0, 1), breaks = seq(0, 1, 0.25)) +
+  labs(
+    x = NULL,
+    y = "Median corrected Gini with IQR",
+    title = "Median and IQR by group"
+  ) +
+  theme_nb +
+  theme(
+    plot.title = element_text(face = "bold", size = 15),
+    axis.title.x = element_text(face = "bold", size = 12),
+    axis.text.y = element_text(size = 11, color = "black")
+  )
+
+p13c <- ggplot(riofrio_period_gini, aes(x = Period, y = gini_terrace_area, color = Period)) +
+  geom_hline(yintercept = 0.25, linetype = "dotted", color = "red", linewidth = 0.6) +
+  geom_linerange(aes(ymin = lo99, ymax = hi99), linewidth = 0.6, position = position_dodge(width = 0.55)) +
+  geom_linerange(aes(ymin = lo95, ymax = hi95), linewidth = 2.0, position = position_dodge(width = 0.55)) +
+  geom_linerange(aes(ymin = lo80, ymax = hi80), linewidth = 4.2, position = position_dodge(width = 0.55)) +
+  geom_errorbar(aes(ymin = gini_terrace_area, ymax = gini_terrace_area), width = 0.10, linewidth = 0.6, position = position_dodge(width = 0.55)) +
+  annotate("text", x = 0.6, y = 0.395, label = "Horizontal bar = observed Gini", hjust = 0, size = 4, color = "black") +
+  scale_color_manual(values = pcols, guide = "none") +
+  scale_y_continuous(limits = c(.15, .42), breaks = seq(0, 1, 0.1), expand = expansion(mult = 0, add = 0.02)) +
+  labs(
+    x = NULL,
+    y = "Gini coefficient",
+    title = "Rio Frio basin-wide terrace-area Gini bullet plot",
+    subtitle = "All terraces by period | Thick = 80% CI | Medium = 95% CI\nThin = 99% CI (R = 10,000)"
+  ) +
+  theme_nb +
+  theme(
+    plot.title = element_text(face = "bold", size = 15),
+    plot.subtitle = element_text(size = 11, hjust = 0.5, color = "black"),
+    axis.title.y = element_text(face = "bold", size = 12),
+    axis.text.x = element_text(size = 12, color = "black")
+  )
+
+lorenz_terraces <- riofrio_terraces_gini %>%
+  group_by(Period) %>%
+  group_modify(~{
+    lc <- ineq::Lc(.x$TerraceArea_m2)
+    tibble(cumulative_terraces = lc$p, cumulative_area = lc$L)
+  }) %>%
+  ungroup()
+
+p13d <- ggplot(lorenz_terraces, aes(x = cumulative_terraces, y = cumulative_area, color = Period)) +
+  geom_abline(intercept = 0, slope = 1, linetype = "dashed", color = "darkgrey", linewidth = 0.5) +
+  geom_line(linewidth = 1.2) +
+  facet_wrap(~Period) +
+  scale_color_manual(values = pcols, guide = "none") +
+  scale_x_continuous(limits = c(0, 1), breaks = c(0, 0.25, 0.50, 0.75, 1), expand = expansion(mult = 0, add = 0)) +
+  scale_y_continuous(limits = c(0, 1), breaks = c(0, 0.25, 0.50, 0.75, 1), expand = expansion(mult = 0, add = 0)) +
+  labs(
+    x = "Cumulative proportion of terraces",
+    y = "Cumulative proportion of terrace area",
+    title = "Rio Frio terrace-area Lorenz curves",
+    subtitle = "Each observation is one residential terrace"
+  ) +
+  theme_nb +
+  theme(
+    plot.title = element_text(face = "bold", size = 15),
+    plot.subtitle = element_text(size = 11, color = "black"),
+    strip.text = element_text(face = "bold", size = 12),
+    axis.title = element_text(face = "bold", size = 12),
+    panel.spacing = unit(1, "lines")
+  )
+
+(p13a | p13b) / (p13c | p13d) +
+  plot_annotation(
+    tag_levels = "A"
+  ) & 
+  theme(
+    plot.tag = element_text(size = 18, face = "bold")
+  )
+```
